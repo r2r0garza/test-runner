@@ -8,7 +8,7 @@ import {
   rmdirSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, delimiter } from "node:path";
 import { cleanText, normalizeTicket, reviewTicket } from "../evidence.js";
 import { validateResolution } from "../ai.js";
 import { resolveTicket } from "../planning.js";
@@ -48,11 +48,19 @@ test("review JSON uses line arrays, raw data stays intact, quotes match across m
 });
 test("Copilot receives actual line breaks and clean ACs even with large inline ADO styles", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "testlane-prompt-"));
-  const command = join(dir, "copilot");
+  const windows = process.platform === "win32";
+  const command = join(dir, windows ? "mock.cjs" : "copilot");
+  const shim = join(dir, "copilot.cmd");
+  if (windows)
+    writeFileSync(
+      shim,
+      '@echo off\r\n"' + process.execPath + '" "%~dp0mock.cjs" %*\r\n',
+    );
   const log = join(dir, "input.txt");
   const old = process.env.PATH;
   t.after(() => {
     process.env.PATH = old;
+    if (windows) unlinkSync(shim);
     unlinkSync(command);
     unlinkSync(log);
     rmdirSync(dir);
@@ -61,10 +69,10 @@ test("Copilot receives actual line breaks and clean ACs even with large inline A
     command,
     '#!/usr/bin/env node\nrequire("node:fs").writeFileSync(' +
       JSON.stringify(log) +
-      ',process.argv.at(-1)); console.log("{}")',
+      ',JSON.stringify({args:process.argv.slice(2),prompt:require("node:fs").readFileSync(0,"utf8")})); console.log("{}")',
     { mode: 0o700 },
   );
-  process.env.PATH = dir + ":" + old;
+  process.env.PATH = dir + delimiter + old;
   const { ticket } = fixture(samples[0]);
   ticket.description = "<div>Open details<br>Read total</div>";
   ticket.criteria =
@@ -82,10 +90,23 @@ test("Copilot receives actual line breaks and clean ACs even with large inline A
   ticket.comments[0].text = "<div>First</div><div>Second</div>";
   assert.ok(ticket.criteria.length > 108000);
   await resolveTicket({ type: "copilot" }, normalizeTicket(ticket));
-  const prompt = readFileSync(log, "utf8");
+  const { prompt, args } = JSON.parse(readFileSync(log, "utf8"));
+  assert.deepEqual(args, ["--silent", "--no-ask-user", "--deny-tool=*"]);
   assert.match(prompt, /Description:\nOpen details\nRead total/);
   assert.match(prompt, /19\. Check 19\n *20\. Check 20/);
   assert.match(prompt, /Comment ID 3:\nFirst\nSecond/);
   assert.doesNotMatch(prompt, /color:red|<li|<div|\\n/);
   assert.ok(prompt.length < 2500);
+
+  const longDiff =
+    "diff --git a/cart b/cart\n" + "+shipping 🛒\n".repeat(7000) + "+last line";
+  ticket.prs[0].diff = longDiff;
+  await resolveTicket(
+    { type: "copilot", model: "test-model" },
+    normalizeTicket(ticket),
+  );
+  const large = JSON.parse(readFileSync(log, "utf8"));
+  assert.deepEqual(large.args, ["--model", "test-model", ...args]);
+  assert.ok(Buffer.byteLength(large.prompt) > 100000);
+  assert.ok(large.prompt.endsWith(longDiff));
 });

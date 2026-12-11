@@ -46,24 +46,46 @@ export async function ask(provider, instruction, data) {
       "-",
     ],
     claude: ["--no-session-persistence", "--tools", "", "-p"],
-    copilot: ["--silent", "--no-ask-user", "--deny-tool=*", "-p", prompt],
+    // Copilot ignores piped stdin when -p is present. Keep prompts out of argv.
+    copilot: ["--silent", "--no-ask-user", "--deny-tool=*"],
   }[type];
   if (cli) {
     const env = { ...process.env };
     for (const name of ["ADO_PAT", "GITHUB_TOKEN", keyEnv]) delete env[name];
     if (model) cli.unshift("--model", model);
+    // Windows may expose Copilot as an npm .cmd shim or a native .exe.
+    // Only fixed arguments and a validated model ID can reach cmd.exe.
+    const windowsCopilot = type === "copilot" && process.platform === "win32";
+    if (windowsCopilot) {
+      if (
+        model &&
+        (typeof model !== "string" ||
+          !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(model))
+      )
+        throw Error("Invalid Copilot model ID for Windows");
+      cli.unshift("/d", "/c", "copilot");
+    }
     const cwd = mkdtempSync(join(tmpdir(), "testlane-"));
-    const task = exec(type, cli, {
-      cwd,
-      env,
-      timeout: 90000,
-      maxBuffer: 4000000,
-    });
-    task.child.stdin.on("error", () => {});
-    task.child.stdin.end(type === "copilot" ? "" : prompt);
     try {
+      const task = exec(windowsCopilot ? "cmd.exe" : type, cli, {
+        windowsHide: true,
+        cwd,
+        env,
+        timeout: 90000,
+        maxBuffer: 4000000,
+      });
+      task.child.stdin.on("error", () => {});
+      task.child.stdin.end(prompt);
       answer = (await task).stdout;
     } catch (e) {
+      if (["ENAMETOOLONG", "E2BIG"].includes(e.code)) {
+        throw Error(
+          type +
+            " could not launch (" +
+            e.code +
+            "). Prompt uses stdin. Check the executable path, temporary directory, model name and environment size.",
+        );
+      }
       throw Error(
         type +
           " CLI failed (" +

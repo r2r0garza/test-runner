@@ -8,7 +8,7 @@ const extractInstruction =
 const size = (value) => Buffer.byteLength(JSON.stringify(value));
 
 // Split at line boundaries where possible. Count JSON escapes and UTF-8 bytes
-// so the argument to CLI providers also stays below the request limit.
+// to keep each evidence batch within the request limit.
 function* pieces(text, budget) {
   if (budget < 16)
     throw Error("Evidence source identifier exceeds the batch size");

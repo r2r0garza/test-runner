@@ -43,7 +43,7 @@ Set provider globally or per app. Authenticate local CLIs before starting. Use o
 | --- | --- |
 | codex | Uses codex exec with stdin. The installed CLI uses -p for profiles. |
 | claude | Uses claude -p with tools disabled. |
-| copilot | Uses copilot -p. Sign in through the CLI separately from GITHUB_TOKEN. |
+| copilot | Pipes the prompt over standard input to avoid command-line length limits. Sign in through the CLI separately from GITHUB_TOKEN. |
 | anthropic | Set model and ANTHROPIC_API_KEY. |
 | openai | Set a Chat Completions model and OPENAI_API_KEY. |
 | compatible | Set model and baseURL including /v1 without a trailing slash. Optionally set COMPATIBLE_API_KEY. |
