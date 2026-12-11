@@ -1,10 +1,12 @@
+import { normalizeTicket, reviewTicket } from "./evidence.js";
+import { resolveTicket, nextActions, writeCases } from "./planning.js";
 import { chromium } from "playwright";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import fs from "node:fs";
 import path from "node:path";
 import YAML from "yaml";
-import { ask, validateResolution } from "./ai.js";
+import { validateResolution } from "./ai.js";
 import { action, assertion, guard, perform } from "./actions.js";
 import { readTicket } from "./sources.js";
 import { fixture } from "./demo.js";
@@ -13,8 +15,11 @@ const update = (patch) => process.send(patch);
 const json = JSON.stringify;
 const write = (file, data) =>
   fs.writeFileSync(file, typeof data === "string" ? data : json(data, null, 2));
-const schema =
-  'Each step is {op:"click|fill|select|check|visible|hidden|equals",by:"role|text|label|placeholder|testId",role:"button",name:"exact accessible name",value:"fill text, option label or expected full text"}. Use only one listed value per key. visible, hidden and equals are assertions.';
+let stage = "Evidence";
+const progress = (value) => {
+  stage = value;
+  update({ stage });
+};
 async function explore(provider, options, plan, item, demo) {
   const browser = await chromium.launch();
   const history = [];
@@ -49,12 +54,7 @@ async function explore(provider, options, plan, item, demo) {
                   },
                 ],
           }
-        : await ask(
-            provider,
-            'Explore the current app to locate relevant UI. Return {"steps":[]} when enough is known to write tests, or up to 4 non-assertion steps to reach the next state. If blocked return {"blocked":"reason"}. Use only safe test data. ' +
-              schema,
-            { requirements: plan.requirements, history },
-          );
+        : await nextActions(provider, plan.requirements, history);
       if (next.blocked) throw Error(String(next.blocked));
       if (!next.steps.length) {
         if (demo)
@@ -68,14 +68,7 @@ async function explore(provider, options, plan, item, demo) {
               ],
             },
           ];
-        const result = await ask(
-          provider,
-          'Write independent tests from observed UI, each starting on the initial page. Cover every requirement using its zero-based index. Assert the required behavior even if the app differs. End each test with an assertion. Return {"cases":[{"title":"...","covers":[0],"steps":[]}]} or {"blocked":"reason"} if impossible. ' +
-            schema,
-          { requirements: plan.requirements, history },
-        );
-        if (result.blocked) throw Error(String(result.blocked));
-        return result.cases;
+        return writeCases(provider, plan.requirements, history, progress);
       }
       if (!Array.isArray(next.steps) || next.steps.length > 4)
         throw Error("Invalid exploration batch");
@@ -100,20 +93,18 @@ async function run({ item, app, provider, dir, demo }) {
   process.chdir(dir);
   update({ stage: "Evidence" });
   const sample = demo ? fixture(item) : null;
-  const ticket = sample?.ticket ?? (await readTicket(app, item));
-  write("ticket.json", ticket);
-  update({ stage: "Requirements" });
+  const raw = sample?.ticket ?? (await readTicket(app, item));
+  write("ticket.raw.json", raw);
+  const ticket = normalizeTicket(raw);
+  write("ticket.json", reviewTicket(ticket));
+  progress("Requirements");
   const plan =
-    sample?.plan ??
-    (await ask(
-      provider,
-      'Extract all testable requirements from description and acceptance criteria. Only replace an individual conflicting clause when a comment AND an added PR diff line agree on the replacement. Retain every unaffected clause. Quote exact substrings and the full added line without the +. List unsupported conflicts, ambiguous or missing requirements in unresolved. Return {"requirements":["effective criterion"],"superseded":[{"original":"old clause","commentId":1,"quote":"comment excerpt","link":"PR link","added":"code line"}],"unresolved":[]}',
-      ticket,
-    ));
+    sample?.plan ?? (await resolveTicket(provider, ticket, progress));
   write("requirements.json", plan);
   validateResolution(ticket, plan);
+  stage = "Explore";
   update({
-    stage: "Explore",
+    stage,
     requirements: plan.requirements,
     superseded: plan.superseded,
   });
@@ -130,9 +121,9 @@ async function run({ item, app, provider, dir, demo }) {
     options.storageState = session;
   }
   const cases = await explore(provider, options, plan, item, demo);
-  update({ stage: "Codify" });
-  if (!Array.isArray(cases) || !cases.length || cases.length > 20)
-    throw Error("Expected 1–20 cases");
+  progress("Codify");
+  if (!Array.isArray(cases) || !cases.length || cases.length > 60)
+    throw Error("Expected 1–60 cases");
   const names = new Set();
   const { origins, ...use } = options;
   let source =
@@ -187,7 +178,8 @@ async function run({ item, app, provider, dir, demo }) {
       cases,
     }),
   );
-  update({ stage: "Run specs", count: cases.length });
+  stage = "Run specs";
+  update({ stage, count: cases.length });
   const env = {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
@@ -248,7 +240,10 @@ process.once("message", async (args) => {
     update({ done: await run(args) });
   } catch (e) {
     update({
-      done: { verdict: "inconclusive", note: e.message.slice(0, 1200) },
+      done: {
+        verdict: "inconclusive",
+        note: stage + " — " + e.message.slice(0, 1200),
+      },
     });
   }
 });

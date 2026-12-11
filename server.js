@@ -179,7 +179,7 @@ async function execute(r) {
   r.files = fs
     .readdirSync(dir, { recursive: true })
     .filter((f) =>
-      /^(ticket\.json|requirements\.json|exploration\.json|ticket\.spec\.js|actions\.js|playwright\.config\.js|cases\.yaml|results\.json)$|\.(webm|png)$/.test(
+      /^(ticket\.json|ticket\.raw\.json|requirements\.json|exploration\.json|ticket\.spec\.js|actions\.js|playwright\.config\.js|cases\.yaml|results\.json)$|\.(webm|png)$/.test(
         f,
       ),
     );

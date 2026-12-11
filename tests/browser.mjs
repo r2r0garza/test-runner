@@ -65,6 +65,9 @@ try {
     const base = "http://127.0.0.1:" + PORT + "/files/" + run.id + "/";
     const video = await page.request.get(base + run.results[0].video);
     assert.ok(video.ok() && (await video.body()).length > 100);
+    const clean = await (await page.request.get(base + "ticket.json")).json();
+    const raw = await (await page.request.get(base + "ticket.raw.json")).json();
+    assert.deepEqual(clean.criteria, [raw.criteria]);
     const cases = YAML.parse(
       await (await page.request.get(base + "cases.yaml")).text(),
     );

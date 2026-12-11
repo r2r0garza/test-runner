@@ -57,8 +57,23 @@ Use keyEnv to select a different API key variable. Example for a local endpoint:
 ## What a result means
 
 - Ready to Test targets DEV. Ready to Test QA/UAT targets TEST.
-- The model extracts effective requirements and cites superseded clauses. The engine checks exact quotes against original text, comments and added diff lines. Semantic agreement and completeness depend on the model. Review the evidence before using a verdict for release decisions.
+- The model extracts effective requirements and cites superseded clauses. The engine checks exact quotes against the cleaned ADO text and comments, and against unmodified added diff lines. Semantic agreement and completeness depend on the model. Review the evidence before using a verdict for release decisions.
 - The browser explores from the configured URL using accessibility snapshots. It supports clicks, fills, selections, checks and visibility or text assertions. It cannot reliably test canvas-only UI, complex multi-tab flows or external side effects. A separate context replays each generated case from the saved state.
-- Pass requires all generated checks to pass with video. Assertion failures produce fail. Missing evidence, unsupported actions, unresolved conflicts and execution problems can produce inconclusive. The active worker has an 18-minute cap. Reporting may take another 90 seconds. The 15-minute target excludes queue time. Budget limits are eight exploration rounds, 90 seconds per model request, 108,000 prompt characters, 20 tests and 45 seconds per test.
+- Pass requires all generated checks to pass with video. Assertion failures produce fail. Missing evidence, unsupported actions, unresolved conflicts and execution problems can produce inconclusive. The active worker has an 18-minute cap. Reporting may take another 90 seconds. The 15-minute target excludes queue time. Budget limits are eight exploration rounds, 90 seconds per model request, 108,000 UTF-8 bytes per prompt, 60 tests and 45 seconds per test.
 - Artifacts live under .local/live/<run-id> or .local/demo/<run-id>. The spec, actions.js and playwright.config.js can be replayed together with the same session and installed dependencies. cases.yaml is an intermediate format containing work item, target, effective requirements and cases with zero-based coverage indices, actions and assertions. Adapt it to your ADO importer. There is no direct Test Plans upload.
 - The dashboard binds to loopback and has no user accounts. Keep it private. For a shared deployment add authenticated access and protect artifacts. State, sessions, videos and snapshots can contain sensitive data. There is no automatic retention cleanup. Use one server process per state directory. If interrupted, check ADO before retrying.
+
+
+## Large tickets
+
+Use the same ticket ID and workflow for large tickets. Small tickets go directly to requirement resolution. When the evidence is too large, Testlane keeps smaller fields (prioritizing ACs) and sends the remaining sources in batches. It checks selected excerpts against their source, combines them for one conflict decision, then verifies overrides against the original ticket. The full fetched evidence stays in ticket.raw.json. Models can miss details during excerpt selection. Compare requirements.json with the original ACs for sensitive tickets.
+
+During exploration older snapshots may be shortened to preserve the current screen and action history. Test generation uses groups of five requirements with coverage mapped back to the full list. Up to two model calls run simultaneously per ticket. Large runs may use more calls and tokens. The 18-minute limit remains in place. Evidence and Codify progress show batch numbers. Unverifiable quotes, oversized combined excerpts or missing test coverage yield an inconclusive result.
+
+If a provider has a smaller context window, set promptBytes in its provider object to a value between 16000 and 108000. This is a byte limit on the serialized prompt, not a model token limit.
+
+## Reading ADO evidence
+
+New runs save two files under Evidence & exports. The original fetched fields and diffs are in ticket.raw.json, which keeps the previous string-based format. In ticket.json, description, criteria, each comment's text and each PR's diff are arrays of lines for reading. Join each array with a newline to restore its text.
+
+The engine converts ADO rich text to plain text before budgeting or sending it to a model. It retains paragraph breaks, list numbering, links, image labels and table text. Inline images are represented by labels only. AI prompts use labeled sections with real line breaks. GitHub diffs remain source code, including any HTML in the code. Old run files are unchanged.
