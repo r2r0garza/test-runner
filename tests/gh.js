@@ -149,3 +149,49 @@ test("PR diagnostics show both numbers and distinguish inaccessible repositories
     },
   );
 });
+
+test("two 404s trigger one repository check with the same saved gh account", async (t) => {
+  const { githubIdentity } = await import("../sources.js");
+  const calls = [];
+  t.mock.method(childProcess, "execFile", (_file, args, options, cb) => {
+    assert.equal(options.env.GH_TOKEN, undefined);
+    const endpoint = args.at(-1);
+    calls.push(endpoint);
+    if (endpoint === "user") return cb(null, JSON.stringify({ login: "qa" }));
+    cb({ code: 1 }, "", "gh: Not Found (HTTP 404)");
+  });
+  const workstream = { ...app, repositories: { frontend: "org/front" } };
+  assert.deepEqual(await githubIdentity(workstream), {
+    mode: "gh",
+    login: "qa",
+  });
+  await assert.rejects(
+    linkedPullRequests(workstream, item, [
+      relations[0],
+      { url: "vstfs:///GitHub/PullRequest/aa%2F16" },
+    ]),
+    /repository also returned 404/,
+  );
+  assert.deepEqual(calls, [
+    "user",
+    "repos/org/front/pulls/15",
+    "repos/org/front/pulls/16",
+    "repos/org/front",
+  ]);
+});
+
+test("diagnostic detects PR-only 404s on accessible repos even with explicit mappings", async (t) => {
+  const { inspectLinks } = await import("../sources.js");
+  t.mock.method(global, "fetch", async () =>
+    Response.json({ relations: [relations[0]] }),
+  );
+  t.mock.method(childProcess, "execFile", (_file, args, _opts, cb) => {
+    if (args.at(-1) === "repos/org/front")
+      return cb(null, '{"full_name":"org/front"}');
+    cb({ code: 1 }, "", "HTTP 404");
+  });
+  await assert.rejects(
+    inspectLinks({ ...app, repositories: { aa: "org/front" } }, 42),
+    /repository readable/,
+  );
+});

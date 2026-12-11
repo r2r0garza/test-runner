@@ -145,9 +145,22 @@ function ghFailure(error, stderr, link) {
       "). Check gh auth status and connectivity.",
   );
 }
-async function github(app, link, accept) {
-  const mode = app.githubAuth ?? (process.env.GITHUB_TOKEN ? "token" : "gh");
-  const endpoint = "repos/" + link.replace("/pull/", "/pulls/");
+function githubMode(app) {
+  return app.githubAuth ?? (process.env.GITHUB_TOKEN ? "token" : "gh");
+}
+function github(app, link, accept) {
+  return githubApi(
+    app,
+    "repos/" + link.replace(/\/pull\/(\d+)$/, "/pulls/$1"),
+    accept,
+  );
+}
+async function githubApi(
+  app,
+  endpoint,
+  accept = "application/vnd.github+json",
+) {
+  const mode = githubMode(app);
   if (mode === "token")
     return request("https://api.github.com/" + endpoint, {
       Authorization: "Bearer " + secret("GITHUB_TOKEN"),
@@ -184,16 +197,43 @@ async function github(app, link, accept) {
       args,
       { env, windowsHide: true, timeout: 30000, maxBuffer: 32 * 1024 * 1024 },
       (error, stdout, stderr) => {
-        if (error) return reject(ghFailure(error, stderr, link));
+        if (error) return reject(ghFailure(error, stderr, endpoint));
         resolve(new Response(stdout));
       },
     );
   });
 }
 
+async function repositoryVisibility(app, repo) {
+  try {
+    const response = await githubApi(app, "repos/" + repo);
+    const metadata = await response.json();
+    return (
+      "repository readable (" +
+      (metadata.full_name || repo) +
+      "). Check the PR number, base repo and pull request permissions"
+    );
+  } catch (error) {
+    if (error.status === 404)
+      return "repository also returned 404. Compare the PR URL's owner/repo with config.json and check the GitHub account and organization access";
+    return "repository check failed: " + error.message;
+  }
+}
+
+export async function githubIdentity(app) {
+  const mode = githubMode(app);
+  const user = await (await githubApi(app, "user")).json();
+  if (!user.login) throw Error("GitHub did not return a login");
+  return { mode, login: user.login };
+}
 // An ADO artifact gives us a repository key and PR number. Numbers alone
 // are local to each repo, and a 404 can also mean insufficient access.
-export async function linkedPullRequests(app, item, relations) {
+export async function linkedPullRequests(
+  app,
+  item,
+  relations,
+  { verifyDirect = false } = {},
+) {
   const links = new Set();
   const mapped = new Set();
   const unresolved = new Map();
@@ -210,6 +250,18 @@ export async function linkedPullRequests(app, item, relations) {
       if (match && link) mapped.add(link.toLowerCase());
     }
   }
+  if (verifyDirect)
+    for (const link of links) {
+      try {
+        await github(app, link, "application/vnd.github+json");
+      } catch (error) {
+        if (error.status !== 404) throw error;
+        const repo = link.split("/").slice(0, 2).join("/");
+        throw Error(
+          link + " returned 404. " + (await repositoryVisibility(app, repo)),
+        );
+      }
+    }
   if (!unresolved.size) return [...links];
   const aliases = new Map();
   for (const [name, repo] of Object.entries(repos)) {
@@ -242,7 +294,7 @@ export async function linkedPullRequests(app, item, relations) {
             response = await github(app, link, "application/vnd.github+json");
           } catch (error) {
             if (error.status === 404)
-              return { repo, status: "404 (missing or inaccessible)" };
+              return { repo, status: "404", missing: true };
             throw error;
           }
           const pr = await response.json();
@@ -263,6 +315,15 @@ export async function linkedPullRequests(app, item, relations) {
     reports.push({ confirmed, number, keys, checks });
   }
   if (reports.some((r) => !r.confirmed)) {
+    // Only probe failed lookups. Multiple PRs often share one repo.
+    const missing = new Set(
+      reports
+        .filter((r) => !r.confirmed)
+        .flatMap((r) => r.checks.filter((c) => c.missing).map((c) => c.repo)),
+    );
+    const diagnostics = [];
+    for (const repo of missing)
+      diagnostics.push(repo + " — " + (await repositoryVisibility(app, repo)));
     const summary = reports.map(({ number, confirmed, keys, checks }) => {
       const result = confirmed
         ? "matched"
@@ -275,8 +336,10 @@ export async function linkedPullRequests(app, item, relations) {
     throw Error(
       "Cannot confirm all linked PRs for AB#" +
         item.id +
-        ". Check the selected workstream and GitHub account, or map each unresolved key to owner/repo. " +
-        summary.join("\n"),
+        (missing.size
+          ? " Run check-links.js to verify the account. "
+          : " Check the workstream or map each unresolved key to owner/repo. ") +
+        [...summary, ...diagnostics].join("\n"),
     );
   }
   return [...links];
@@ -286,7 +349,7 @@ export async function inspectLinks(app, id) {
     app,
     "wit/workitems/" + id + "?$expand=relations",
   );
-  return linkedPullRequests(app, { id }, relations);
+  return linkedPullRequests(app, { id }, relations, { verifyDirect: true });
 }
 export async function readTicket(app, item) {
   const path = "wit/workitems/" + item.id;

@@ -109,4 +109,13 @@ Run this in the project folder, replacing store with your app ID and 12345 with 
 node --env-file-if-exists=.env check-links.js store 12345
 ```
 
-The check reads ADO links and looks up PR metadata for repository aliases. It lists resolved links or reports matching results by PR number and repository. Direct URLs and explicitly mapped links skip metadata checks. This does not fetch diffs, call an AI provider, launch the browser or post a verdict. A 404 can indicate a missing PR or insufficient access. A title mismatch means the PR was readable but its title and description did not contain the requested ticket reference.
+The check reads ADO links and looks up PR metadata for repository aliases. It lists resolved links or reports matching results by PR number and repository. The diagnostic checks metadata access even for direct URLs and explicitly mapped links. This does not fetch diffs, call an AI provider, launch the browser or post a verdict. A 404 can indicate a missing PR or insufficient access. A title mismatch means the PR was readable but its title and description did not contain the requested ticket reference.
+
+
+To compare the selected workstream with a PR you can open in the browser, add its full URL as the last argument.
+
+```powershell
+node --env-file-if-exists=.env check-links.js store 12345 "https://github.com/OWNER/REPO/pull/1234"
+```
+
+Check the printed GitHub login and repository locally. If the browser repo is missing, add the exact OWNER/REPO from the URL under the selected app's repositories. If the repository also returns 404, verify that the active CLI account has access to that private repository and any required organization SSO authorization. If the repository is readable but the PR returns 404, verify the PR number in the base repository and pull request read permissions. Mapping the ADO key manually cannot fix an access failure.
