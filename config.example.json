@@ -11,6 +11,7 @@
       "area": "Web\\Storefront",
       "DEV": "https://dev.example.com/",
       "TEST": "https://test.example.com/",
+      "githubAuth": "gh",
       "repositories": {
         "frontend": "owner/fe-repo",
         "backend": "owner/be-repo"

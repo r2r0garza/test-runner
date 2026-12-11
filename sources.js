@@ -1,3 +1,4 @@
+import childProcess from "node:child_process";
 export function environment(state) {
   if (state === "Ready to Test") return "DEV";
   if (state === "Ready to Test QA/UAT") return "TEST";
@@ -107,14 +108,87 @@ export function pullRequest(app, url) {
   }
   if (/PullRequest/i.test(decoded)) throw Error("Unresolved PR " + url);
 }
-function github(link, accept) {
-  return request(
-    "https://api.github.com/repos/" + link.replace("/pull/", "/pulls/"),
-    {
+function ghFailure(error, stderr, link) {
+  if (error.code === "ENOENT")
+    return Error(
+      "GitHub CLI not found. Install gh and restart Testlane with gh on PATH.",
+    );
+  if (error.killed)
+    return Error("gh timed out reading " + link + " after 30 seconds.");
+  if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
+    return Error("GitHub response exceeds 32 MiB for " + link);
+  const status = Number(stderr?.match(/HTTP(?:\/[\d.]+)?\s+(\d{3})\b/i)?.[1]);
+  if (
+    error.code === 4 ||
+    status === 401 ||
+    /gh auth login|not logged in/i.test(stderr)
+  )
+    return Error(
+      "GitHub CLI needs authentication. Run gh auth login --hostname github.com as the Testlane user.",
+    );
+  if (status === 403 || status === 404)
+    return Object.assign(
+      Error(
+        "gh returned HTTP " +
+          status +
+          " for " +
+          link +
+          ". Check repository access with gh auth status.",
+      ),
+      { status },
+    );
+  return Error(
+    "gh failed reading " +
+      link +
+      " (" +
+      (status ? "HTTP " + status : "exit " + error.code) +
+      "). Check gh auth status and connectivity.",
+  );
+}
+async function github(app, link, accept) {
+  const mode = app.githubAuth ?? (process.env.GITHUB_TOKEN ? "token" : "gh");
+  const endpoint = "repos/" + link.replace("/pull/", "/pulls/");
+  if (mode === "token")
+    return request("https://api.github.com/" + endpoint, {
       Authorization: "Bearer " + secret("GITHUB_TOKEN"),
       Accept: accept,
-    },
-  );
+    });
+  if (mode !== "gh")
+    throw Error("Set githubAuth to gh or token in the workstream.");
+  // Use the saved CLI login, even when the server has credentials for another app.
+  const env = {
+    ...process.env,
+    GH_PROMPT_DISABLED: "1",
+    GH_NO_UPDATE_NOTIFIER: "1",
+  };
+  for (const name of Object.keys(env))
+    if (
+      /^(ADO_PAT|GITHUB_TOKEN|GH_TOKEN|GH_DEBUG|OPENAI_API_KEY|ANTHROPIC_API_KEY|COMPATIBLE_API_KEY|COPILOT_GITHUB_TOKEN)$/i.test(
+        name,
+      )
+    )
+      delete env[name];
+  const args = [
+    "api",
+    "--hostname",
+    "github.com",
+    "--method",
+    "GET",
+    "--header",
+    "Accept: " + accept,
+    endpoint,
+  ];
+  return new Promise((resolve, reject) => {
+    childProcess.execFile(
+      "gh",
+      args,
+      { env, windowsHide: true, timeout: 30000, maxBuffer: 32 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        if (error) return reject(ghFailure(error, stderr, link));
+        resolve(new Response(stdout));
+      },
+    );
+  });
 }
 
 // An ADO artifact gives us a repository key and PR number. Numbers alone
@@ -154,7 +228,7 @@ export async function linkedPullRequests(app, item, relations) {
           if (mapped.has(link.toLowerCase())) return;
           let response;
           try {
-            response = await github(link, "application/vnd.github+json");
+            response = await github(app, link, "application/vnd.github+json");
           } catch (error) {
             if (error.status === 404) return;
             throw error;
@@ -211,7 +285,7 @@ export async function readTicket(app, item) {
   const prs = [];
   for (const link of await linkedPullRequests(app, item, relations)) {
     const diff = await (
-      await github(link, "application/vnd.github.diff")
+      await github(app, link, "application/vnd.github.diff")
     ).text();
     if (!diff.includes("diff --git")) throw Error("No usable diff for " + link);
     prs.push({ link, diff });
