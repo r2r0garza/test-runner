@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Testlane · QA queue</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <div>
+        <b class="logo"
+          ><svg width="30" height="30" viewBox="0 0 32 32">
+            <rect width="32" height="32" rx="8" fill="#bded87" />
+            <path
+              d="M6 11h20M12 11v13m5-4 3 3 6-8"
+              fill="none"
+              stroke="#13372e"
+              stroke-width="3"
+            /></svg
+          >Testlane</b
+        >
+        <nav>
+          <button data-view="queue" class="active">Test queue</button
+          ><button data-view="history">Run history</button>
+        </nav>
+        <span id="mode"></span>
+      </div>
+    </header>
+    <main>
+      <div class="line">
+        <div>
+          <h1>Test queue</h1>
+          <small id="sync"></small>
+        </div>
+        <div>
+          <button id="single" disabled>Run by ticket ID</button>
+          <button data-post="sync">↻ &nbsp; Sync tickets</button>
+          <button class="primary" id="run" data-post="run/all">
+            ▶ &nbsp; Run pending
+          </button>
+        </div>
+      </div>
+      <p id="error" hidden></p>
+      <div id="stats"></div>
+      <section>
+        <div class="filters">
+          <input
+            type="search"
+            placeholder="Search title or ID"
+            aria-label="Search title or ID"
+          /><select id="apps" aria-label="Workstream"></select
+          ><select id="env" aria-label="Environment">
+            <option value="">All environments</option>
+            <option>DEV</option>
+            <option>TEST</option>
+          </select>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Work item</th>
+                <th>Workstream</th>
+                <th>Target</th>
+                <th>Status</th>
+                <th>Duration</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+      <footer>
+        15 min target per ticket &nbsp; · &nbsp; 18 min test limit &nbsp; ·
+        &nbsp; Queue time excluded
+      </footer>
+    </main>
+    <dialog>
+      <button
+        class="close"
+        aria-label="Close"
+        onclick="this.parentNode.close()"
+      >
+        ×
+      </button>
+      <article></article>
+    </dialog>
+    <dialog id="manual" aria-labelledby="manual-title">
+      <form id="one">
+        <h2 id="manual-title">Run by ticket ID</h2>
+        <p id="hint"></p>
+        <label
+          >Ticket ID<input
+            name="ticket"
+            inputmode="numeric"
+            required
+            pattern="[1-9][0-9]{0,9}"
+            placeholder="e.g. 1900"
+            autofocus
+        /></label>
+        <label>Workstream<select name="workstream" required></select></label>
+        <label
+          >Target environment<select name="target" required>
+            <option>DEV</option>
+            <option>TEST</option>
+          </select></label
+        >
+        <label class="check"
+          ><input type="checkbox" name="post" /> Post verdict to ADO</label
+        >
+        <p role="alert" hidden></p>
+        <div>
+          <button type="button" id="cancel">Cancel</button>
+          <button class="primary" type="submit">Run ticket</button>
+        </div>
+      </form>
+    </dialog>
+    <script src="/app.js"></script>
+  </body>
+</html>

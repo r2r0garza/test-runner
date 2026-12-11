@@ -1,0 +1,64 @@
+# Testlane
+
+A single-host QA queue for Azure DevOps Services and GitHub.com. Runs on macOS or Linux with Node 24 and Chromium. No Docker, external database, or build step.
+
+## Try it locally
+
+```sh
+npm ci
+npx playwright install chromium
+npm start
+```
+
+Open [the dashboard](http://127.0.0.1:4317). Without config.json it uses six sample tickets and a scripted planner. Run pending executes real Chromium specs. Ticket 1839 deliberately fails. Ticket 1842 shows why a shipping requirement changed. Select a status to filter and select it again to clear. Run pending applies to **all** workstreams. Select an individual Run button to test one ticket.
+
+Run `npm test` for unit and mocked integration checks. Run `npm run test:browser` for the isolated dashboard test on port 4399. Set DEMO=1 to force local samples even when configured.
+
+## Run one ticket by ID
+
+Select **Run by ticket ID**, enter the numeric ID and choose the workstream and DEV or TEST. Try Storefront #1900 in demo mode. In live mode the lookup uses the configured ADO project name and bypasses the usual area and state filters. It leaves the ticket state unchanged. The selected environment controls both the URL and the saved session.
+
+**Post verdict to ADO** starts unchecked every time. With it off, this run writes no ADO comment. The browser still interacts with the target app. Results open immediately and remain under **Run history** as a single run. This does not replace a normal queue result or pause automatic testing of ready tickets.
+
+## Connect a workstream
+
+1. Copy config.example.json to config.json. Give each app a permanent unique ID, ADO organization name, project, area path and two full starting URLs. Use disjoint areas since each query includes child paths. Omit area only for a whole project. Override criteriaField for custom acceptance criteria. Add an origins array of exact additional origins for required APIs, CDNs or SSO. Include the scheme and port, without trailing slashes.
+2. Set ADO_PAT with work item read/write and GITHUB_TOKEN with pull request read access in a local .env file. Do not commit credentials. Direct GitHub PR hyperlinks work as-is. For native GitHub links, map the repository ID in the ADO artifact URI to owner/repo in repositories. If an ID is missing, the run reports it. Azure Repos PRs are unsupported.
+3. Select a provider below. Make sure your team approves sending ticket contents, comments, source diffs and UI snapshots to that provider. Use dedicated, low-privilege test identities and disposable data. Exploration and replay can both change the app. Origin limits and constrained actions do not guarantee harmless clicks.
+4. Save a session for each target with the commands below. Sign in manually in each window and press Enter in the terminal. Repeat when sessions expire. Cookies, local storage and IndexedDB are saved. Apps relying on sessionStorage need a custom login flow. For public sites set session to false on that app.
+5. Restart the server with npm start. Check the selected tickets before the first live run. **Every normal live queue run attempts an automatic ADO comment**, including inconclusive outcomes. A changed ADO revision or state blocks publication. Check the run details for errors before rerunning. Comments contain a run ID, environment, verdict, counts and failed titles. Recordings stay on disk.
+
+```sh
+npm run login -- store DEV
+npm run login -- store TEST
+```
+
+The example starts with manual runs. Set autoRun to true to enqueue tickets on sync, including startup. Set pollSeconds to 60 for recurring sync. Zero disables polling. The queue tracks ADO revisions including the revision after posting, so an unchanged ticket is skipped. Use Run again for new commits without a ticket revision change. The default concurrency is two apps with one ticket at a time per app. Set concurrency at the top level to adjust.
+
+## AI configuration
+
+Set provider globally or per app. Authenticate local CLIs before starting. Use only trusted CLI configurations without privileged extensions. Each round receives the relevant session history.
+
+| type | Configuration |
+| --- | --- |
+| codex | Uses codex exec with stdin. The installed CLI uses -p for profiles. |
+| claude | Uses claude -p with tools disabled. |
+| copilot | Uses copilot -p. Sign in through the CLI separately from GITHUB_TOKEN. |
+| anthropic | Set model and ANTHROPIC_API_KEY. |
+| openai | Set a Chat Completions model and OPENAI_API_KEY. |
+| compatible | Set model and baseURL including /v1 without a trailing slash. Optionally set COMPATIBLE_API_KEY. |
+
+Use keyEnv to select a different API key variable. Example for a local endpoint:
+
+```json
+{"type":"compatible","baseURL":"http://127.0.0.1:8080/v1","model":"your-model"}
+```
+
+## What a result means
+
+- Ready to Test targets DEV. Ready to Test QA/UAT targets TEST.
+- The model extracts effective requirements and cites superseded clauses. The engine checks exact quotes against original text, comments and added diff lines. Semantic agreement and completeness depend on the model. Review the evidence before using a verdict for release decisions.
+- The browser explores from the configured URL using accessibility snapshots. It supports clicks, fills, selections, checks and visibility or text assertions. It cannot reliably test canvas-only UI, complex multi-tab flows or external side effects. A separate context replays each generated case from the saved state.
+- Pass requires all generated checks to pass with video. Assertion failures produce fail. Missing evidence, unsupported actions, unresolved conflicts and execution problems can produce inconclusive. The active worker has an 18-minute cap. Reporting may take another 90 seconds. The 15-minute target excludes queue time. Budget limits are eight exploration rounds, 90 seconds per model request, 108,000 prompt characters, 20 tests and 45 seconds per test.
+- Artifacts live under .local/live/<run-id> or .local/demo/<run-id>. The spec, actions.js and playwright.config.js can be replayed together with the same session and installed dependencies. cases.yaml is an intermediate format containing work item, target, effective requirements and cases with zero-based coverage indices, actions and assertions. Adapt it to your ADO importer. There is no direct Test Plans upload.
+- The dashboard binds to loopback and has no user accounts. Keep it private. For a shared deployment add authenticated access and protect artifacts. State, sessions, videos and snapshots can contain sensitive data. There is no automatic retention cleanup. Use one server process per state directory. If interrupted, check ADO before retrying.

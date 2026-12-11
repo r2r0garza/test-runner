@@ -1,0 +1,17 @@
+{
+  "provider": { "type": "codex" },
+  "pollSeconds": 0,
+  "autoRun": false,
+  "apps": [
+    {
+      "id": "store",
+      "name": "Storefront",
+      "organization": "my-org",
+      "project": "Web",
+      "area": "Web\\Storefront",
+      "DEV": "https://dev.example.com/",
+      "TEST": "https://test.example.com/",
+      "repositories": { "ado-repository-guid": "owner/repo" }
+    }
+  ]
+}
