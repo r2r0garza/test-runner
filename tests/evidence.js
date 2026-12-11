@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, delimiter } from "node:path";
 import { cleanText, normalizeTicket, reviewTicket } from "../evidence.js";
-import { validateResolution } from "../ai.js";
+import { validateResolution, cliFailure } from "../ai.js";
 import { resolveTicket } from "../planning.js";
 import { fixture, samples } from "../demo.js";
 
@@ -91,7 +91,13 @@ test("Copilot receives actual line breaks and clean ACs even with large inline A
   assert.ok(ticket.criteria.length > 108000);
   await resolveTicket({ type: "copilot" }, normalizeTicket(ticket));
   const { prompt, args } = JSON.parse(readFileSync(log, "utf8"));
-  assert.deepEqual(args, ["--silent", "--no-ask-user", "--deny-tool=*"]);
+  assert.deepEqual(args, [
+    "--silent",
+    "--no-ask-user",
+    "--available-tools=",
+    "--disable-builtin-mcps",
+    "--no-custom-instructions",
+  ]);
   assert.match(prompt, /Description:\nOpen details\nRead total/);
   assert.match(prompt, /19\. Check 19\n *20\. Check 20/);
   assert.match(prompt, /Comment ID 3:\nFirst\nSecond/);
@@ -109,4 +115,22 @@ test("Copilot receives actual line breaks and clean ACs even with large inline A
   assert.deepEqual(large.args, ["--model", "test-model", ...args]);
   assert.ok(Buffer.byteLength(large.prompt) > 100000);
   assert.ok(large.prompt.endsWith(longDiff));
+});
+
+test("CLI errors distinguish invalid arguments from authentication without exposing provider text", () => {
+  for (const [stderr, match] of [
+    [
+      "Invalid --deny-tool value. Error: Invalid rule format: *",
+      /launch option/,
+    ],
+    ["Error: No authentication information found.", /valid credentials/],
+    ["Something else", /check-copilot/],
+  ]) {
+    const message = cliFailure("copilot", {
+      code: 1,
+      stderr: stderr + " private-ticket",
+    });
+    assert.match(message, match);
+    assert.doesNotMatch(message, /private-ticket/);
+  }
 });

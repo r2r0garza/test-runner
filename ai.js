@@ -26,6 +26,59 @@ export function fits(provider, instruction, data) {
     Buffer.byteLength(promptFor(instruction, data)) <= promptLimit(provider)
   );
 }
+// Provider output can contain private ticket text. Only expose known categories.
+export function cliFailure(type, e) {
+  const prefix =
+    type +
+    " CLI failed (" +
+    (e.killed ? "90s timeout" : (e.code ?? e.signal ?? "unknown")) +
+    "). ";
+  if (e.killed) return prefix + "The provider did not finish in time.";
+  const output = String(e.stderr || "") + "\n" + String(e.stdout || "");
+  if (
+    e.code === "ENOENT" ||
+    /is not recognized as an internal or external command/i.test(output)
+  )
+    return prefix + "Executable unavailable on the server PATH.";
+  if (
+    /invalid --|invalid rule format|unknown (option|argument|flag)|unrecognized (option|argument)|unexpected argument/i.test(
+      output,
+    )
+  )
+    return (
+      prefix +
+      "The CLI rejected a launch option. Check the installed CLI version."
+    );
+  if (
+    /no authentication information|not authenticated|authentication (failed|required)|bad credentials|unauthorized|\b401\b/i.test(
+      output,
+    )
+  )
+    return (
+      prefix +
+      "No valid credentials found for the account running Testlane. Check that account’s CLI login and token environment variables."
+    );
+  if (
+    /invalid model|model.*(not found|not available|unsupported)|unknown model/i.test(
+      output,
+    )
+  )
+    return prefix + "The requested model is unavailable. Check provider.model.";
+  if (/rate limit|quota|\b429\b/i.test(output))
+    return prefix + "The provider reported a rate or usage limit.";
+  if (/forbidden|\b403\b|not entitled/i.test(output))
+    return (
+      prefix + "Access denied. Check your account and organization policy."
+    );
+  if (/certificate|ECONN|ENOTFOUND|ETIMEDOUT|fetch failed|proxy/i.test(output))
+    return prefix + "Network, proxy or certificate error.";
+  return (
+    prefix +
+    (type === "copilot"
+      ? "Run node --env-file-if-exists=.env check-copilot.js to test without ticket data."
+      : "No recognized error details.")
+  );
+}
 export async function ask(provider, instruction, data) {
   const { type, model, baseURL, keyEnv } = provider;
   const prompt = promptFor(instruction, data);
@@ -47,7 +100,13 @@ export async function ask(provider, instruction, data) {
     ],
     claude: ["--no-session-persistence", "--tools", "", "-p"],
     // Copilot ignores piped stdin when -p is present. Keep prompts out of argv.
-    copilot: ["--silent", "--no-ask-user", "--deny-tool=*"],
+    copilot: [
+      "--silent",
+      "--no-ask-user",
+      "--available-tools=",
+      "--disable-builtin-mcps",
+      "--no-custom-instructions",
+    ],
   }[type];
   if (cli) {
     const env = { ...process.env };
@@ -86,12 +145,7 @@ export async function ask(provider, instruction, data) {
             "). Prompt uses stdin. Check the executable path, temporary directory, model name and environment size.",
         );
       }
-      throw Error(
-        type +
-          " CLI failed (" +
-          (e.killed ? "90s timeout" : e.code) +
-          "). Check installation and authentication.",
-      );
+      throw Error(cliFailure(type, e));
     } finally {
       try {
         rmdirSync(cwd);
