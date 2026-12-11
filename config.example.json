@@ -11,7 +11,10 @@
       "area": "Web\\Storefront",
       "DEV": "https://dev.example.com/",
       "TEST": "https://test.example.com/",
-      "repositories": { "ado-repository-guid": "owner/repo" }
+      "repositories": {
+        "frontend": "owner/fe-repo",
+        "backend": "owner/be-repo"
+      }
     }
   ]
 }

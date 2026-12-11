@@ -23,7 +23,7 @@ Select **Run by ticket ID**, enter the numeric ID and choose the workstream and 
 ## Connect a workstream
 
 1. Copy config.example.json to config.json. Give each app a permanent unique ID, ADO organization name, project, area path and two full starting URLs. Use disjoint areas since each query includes child paths. Omit area only for a whole project. Override criteriaField for custom acceptance criteria. Add an origins array of exact additional origins for required APIs, CDNs or SSO. Include the scheme and port, without trailing slashes.
-2. Set ADO_PAT with work item read/write and GITHUB_TOKEN with pull request read access in a local .env file. Do not commit credentials. Direct GitHub PR hyperlinks work as-is. For native GitHub links, map the repository ID in the ADO artifact URI to owner/repo in repositories. If an ID is missing, the run reports it. Azure Repos PRs are unsupported.
+2. Set ADO_PAT with work item read/write and GITHUB_TOKEN with pull request read access in a local .env file. Do not commit credentials. Direct GitHub PR hyperlinks work as-is. For native links, list the workstream’s GitHub repositories under friendly names as shown in config.example.json. Azure Repos PRs are unsupported.
 3. Select a provider below. Make sure your team approves sending ticket contents, comments, source diffs and UI snapshots to that provider. Use dedicated, low-privilege test identities and disposable data. Exploration and replay can both change the app. Origin limits and constrained actions do not guarantee harmless clicks.
 4. Save a session for each target with the commands below. Sign in manually in each window and press Enter in the terminal. Repeat when sessions expire. Cookies, local storage and IndexedDB are saved. Apps relying on sessionStorage need a custom login flow. For public sites set session to false on that app.
 5. Restart the server with npm start. Check the selected tickets before the first live run. **Every normal live queue run attempts an automatic ADO comment**, including inconclusive outcomes. A changed ADO revision or state blocks publication. Check the run details for errors before rerunning. Comments contain a run ID, environment, verdict, counts and failed titles. Recordings stay on disk.
@@ -77,3 +77,19 @@ If a provider has a smaller context window, set promptBytes in its provider obje
 New runs save two files under Evidence & exports. The original fetched fields and diffs are in ticket.raw.json, which keeps the previous string-based format. In ticket.json, description, criteria, each comment's text and each PR's diff are arrays of lines for reading. Join each array with a newline to restore its text.
 
 The engine converts ADO rich text to plain text before budgeting or sending it to a model. It retains paragraph breaks, list numbering, links, image labels and table text. Inline images are represented by labels only. AI prompts use labeled sections with real line breaks. GitHub diffs remain source code, including any HTML in the code. Old run files are unchanged.
+
+
+## GitHub repository matching
+
+For example, set the following on an app in config.json.
+
+```json
+"repositories": {
+  "frontend": "owner/fe-repo",
+  "backend": "owner/be-repo"
+}
+```
+
+Testlane reads the PR number from the ADO relation and checks that number in each configured GitHub repository. A matching AB#123 reference in the PR description or title identifies a candidate for ticket 123. Make sure GITHUB_TOKEN can read all configured repositories. Missing or ambiguous matches leave the run inconclusive. Testlane never chooses a repo based on a PR number alone.
+
+If the PR lacks a reference, check which repo owns the linked PR. Findings shows the ADO key from the ticket itself. Replace the friendly key for that repo with the displayed key to pin the mapping. Explicit keys and direct GitHub PR hyperlinks skip discovery. Testlane does not require access to ADO organization settings.
