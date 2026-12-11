@@ -123,3 +123,41 @@ test("case batches map 23 local indices to original requirements and bound large
     /Invalid requirement/,
   );
 });
+
+test("a verified comment replaces a clause only without linked PRs, including batched evidence", async () => {
+  const { ticket, plan } = fixture(samples[0]);
+  const prs = ticket.prs;
+  ticket.prs = [];
+  const update = plan.superseded[0];
+  delete update.link;
+  delete update.added;
+  for (const batched of [false, true]) {
+    if (batched)
+      ticket.comments.push({ id: 99, text: "unrelated ".repeat(20000) });
+    const result = await resolveTicket(
+      {},
+      ticket,
+      undefined,
+      async (_provider, instruction, data) => {
+        if (data.parts)
+          return {
+            quotes: data.parts.flatMap((part, index) =>
+              part.id === 3 ? [{ index, text: part.text }] : [],
+            ),
+          };
+        assert.match(instruction, /no linked PRs/);
+        assert.match(instruction, /latest clear update/);
+        assert.equal((data.excerpts ?? data.comments)[0].text, update.quote);
+        return plan;
+      },
+    );
+    assert.equal(validateResolution(ticket, result), plan);
+  }
+  for (const field of ["quote", "original", "commentId", "link", "added"]) {
+    const invalid = structuredClone(plan);
+    invalid.superseded[0][field] = "invented";
+    assert.throws(() => validateResolution(ticket, invalid));
+  }
+  ticket.prs = prs;
+  assert.throws(() => validateResolution(ticket, plan));
+});

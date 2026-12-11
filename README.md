@@ -57,7 +57,7 @@ Use keyEnv to select a different API key variable. Example for a local endpoint:
 ## What a result means
 
 - Ready to Test targets DEV. Ready to Test QA/UAT targets TEST.
-- The model extracts effective requirements and cites superseded clauses. The engine checks exact quotes against the cleaned ADO text and comments, and against unmodified added diff lines. Semantic agreement and completeness depend on the model. Review the evidence before using a verdict for release decisions.
+- The model extracts effective requirements and cites superseded clauses. For a ticket with no linked PRs, the latest clear comment updating each clause takes precedence over the original wording. Comments are ordered by creation date, with ID as a fallback. For linked PRs, each override still requires an agreeing comment and an added diff line. A failed PR lookup never activates the comment-only rule. The engine checks exact quotes against the cleaned ADO text and comments, and against unmodified added diff lines. Semantic agreement and completeness depend on the model. Review the evidence before using a verdict for release decisions.
 - The browser explores from the configured URL using accessibility snapshots. It supports clicks, fills, selections, checks and visibility or text assertions. It cannot reliably test canvas-only UI, complex multi-tab flows or external side effects. A separate context replays each generated case from the saved state.
 - Pass requires all generated checks to pass with video. Assertion failures produce fail. Missing evidence, unsupported actions, unresolved conflicts and execution problems can produce inconclusive. The active worker has an 18-minute cap. Reporting may take another 90 seconds. The 15-minute target excludes queue time. Budget limits are eight exploration rounds, 90 seconds per model request, 108,000 UTF-8 bytes per prompt, 60 tests and 45 seconds per test.
 - Artifacts live under .local/live/<run-id> or .local/demo/<run-id>. The spec, actions.js and playwright.config.js can be replayed together with the same session and installed dependencies. cases.yaml is an intermediate format containing work item, target, effective requirements and cases with zero-based coverage indices, actions and assertions. Adapt it to your ADO importer. There is no direct Test Plans upload.
@@ -99,3 +99,14 @@ For example, set the following on an app in config.json.
 Testlane reads the PR number from the ADO relation and checks that number in each configured GitHub repository. A matching AB#123 reference in the PR description or title identifies a candidate for ticket 123. Make sure the selected GitHub account can read pull requests in all configured repositories. Missing or ambiguous matches leave the run inconclusive. Testlane never chooses a repo based on a PR number alone.
 
 If the PR lacks a reference, check which repo owns the linked PR. Findings shows the ADO key from the ticket itself. Replace the friendly key for that repo with the displayed key to pin the mapping. Explicit keys and direct GitHub PR hyperlinks skip discovery. Testlane does not require access to ADO organization settings.
+
+
+### Check PR links without running a test
+
+Run this in the project folder, replacing store with your app ID and 12345 with the work item ID.
+
+```powershell
+node --env-file-if-exists=.env check-links.js store 12345
+```
+
+The check reads ADO links and looks up PR metadata for repository aliases. It lists resolved links or reports matching results by PR number and repository. Direct URLs and explicitly mapped links skip metadata checks. This does not fetch diffs, call an AI provider, launch the browser or post a verdict. A 404 can indicate a missing PR or insufficient access. A title mismatch means the PR was readable but its title and description did not contain the requested ticket reference.

@@ -90,7 +90,7 @@ function details(id) {
     <h2>${esc(i.title)}</h2>${r.manual ? `<p>Single run · ADO state: ${esc(i.state)}</p>` : ""}${badge(r)} &nbsp; Queued for ${duration((r.start || Date.now()) - r.queued)}
     <p>${esc(data.demo ? "Local sample · ADO posting disabled" : r.postEnabled === false ? "ADO posting disabled" : r.postError ? "ADO post failed — " + r.postError : r.posted ? "Posted to ADO" : "Awaiting report")}</p>
     ${r.requirements ? `<h3>Effective requirements</h3>${r.requirements.map(esc).join("<br>")}` : ""}
-    ${(r.superseded || []).map((s) => `<h3>Superseded requirement</h3><del>${esc(s.original)}</del><p>Comment #${esc(s.commentId)} · ${esc(s.quote)}</p>${esc(s.link)}<pre>+ ${esc(s.added)}</pre>`).join("")}
+    ${(r.superseded || []).map((s) => `<h3>Superseded requirement</h3><del>${esc(s.original)}</del><p>Comment #${esc(s.commentId)} · ${esc(s.quote)}</p>${s.link ? `${esc(s.link)}<pre>+ ${esc(s.added)}</pre>` : "<small>Comment update · No linked PRs</small>"}`).join("")}
     ${r.note ? `<h3>Findings</h3><pre>${esc(r.note)}</pre>` : ""}
     ${(r.results || []).map((t) => `<h3>${esc(t.status)} · ${esc(t.title)}</h3>${r.files?.includes(t.video) ? `<video controls preload="metadata" src="${file(t.video)}"></video>` : ""}`).join("")}
     ${r.files ? `<h3>Evidence & exports</h3>${r.files.map((f) => `<a href="${file(f)}" download>${esc(f.split("/").pop())}</a>`).join("")}` : ""}

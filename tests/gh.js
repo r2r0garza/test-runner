@@ -84,3 +84,68 @@ test("missing CLI reports installation instructions and permission failures rema
   code = 1;
   await assert.rejects(linkedPullRequests(app, item, relations), /HTTP 403/);
 });
+
+test("two linked PR titles can reference the same AB ticket and both diffs are read", async (t) => {
+  const refs = [1234, 5678].map((n) => ({
+    url: "vstfs:///GitHub/PullRequest/xyz%2F" + n,
+  }));
+  const work = { ...item, id: 12345 };
+  t.mock.method(global, "fetch", async (url) =>
+    Response.json(
+      url.includes("/comments")
+        ? { comments: [] }
+        : { rev: 1, fields: { "System.State": work.state }, relations: refs },
+    ),
+  );
+  const calls = [];
+  t.mock.method(childProcess, "execFile", (_file, args, _opts, cb) => {
+    const path = args.at(-1);
+    if (path.includes("back"))
+      return cb(null, JSON.stringify({ title: "AB#123456 unrelated" }));
+    if (args[6].endsWith(".diff")) {
+      calls.push(path);
+      return cb(null, "diff --git a/x b/x\n+new");
+    }
+    return cb(
+      null,
+      JSON.stringify({
+        title: path.endsWith("1234")
+          ? "feature_AB#12345_checkout"
+          : "[ab\u200b＃ 12345] Cart",
+        body: null,
+      }),
+    );
+  });
+  const ticket = await readTicket(app, work);
+  assert.deepEqual(
+    ticket.prs.map((p) => p.link),
+    ["org/front/pull/1234", "org/front/pull/5678"],
+  );
+  assert.equal(calls.length, 2);
+});
+
+test("PR diagnostics show both numbers and distinguish inaccessible repositories from mismatches", async (t) => {
+  t.mock.method(childProcess, "execFile", (_file, args, _opts, cb) => {
+    if (args.at(-1).includes("back")) return cb({ code: 1 }, "", "HTTP 404");
+    cb(
+      null,
+      JSON.stringify({
+        title: args.at(-1).endsWith("15") ? "AB#421" : "AB#42",
+      }),
+    );
+  });
+  await assert.rejects(
+    linkedPullRequests(app, item, [
+      relations[0],
+      { url: "vstfs:///GitHub/PullRequest/aa%2F20" },
+    ]),
+    (error) => {
+      assert.match(
+        error.message,
+        /#15 unresolved.*front no matching reference.*back 404/,
+      );
+      assert.match(error.message, /#20 matched.*front title match/);
+      return true;
+    },
+  );
+});

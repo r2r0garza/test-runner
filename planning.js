@@ -1,7 +1,18 @@
 import { ask, fits, promptLimit } from "./ai.js";
 
-const resolveInstruction =
-  'Extract all testable requirements from description and acceptance criteria, one concise entry per distinct check. Only replace an individual conflicting clause when a comment AND an added PR diff line agree on the replacement. Retain every unaffected clause. Quote exact substrings and the full added line without the +. Evidence may be excerpts. Never infer agreement from missing evidence. List unsupported conflicts, ambiguous or missing requirements in unresolved. Return {"requirements":["effective criterion"],"superseded":[{"original":"old clause","commentId":1,"quote":"comment excerpt","link":"PR link","added":"code line"}],"unresolved":[]}';
+function resolutionPolicy(hasPR) {
+  const rule = hasPR
+    ? "This ticket has linked PRs. Only replace an individual conflicting clause when a comment AND an added PR diff line agree on the replacement. Quote the full added line without the +. Never infer agreement from missing evidence."
+    : "This ticket has no linked PRs. Treat clear updates in comments as later requirements that supersede conflicting clauses in the description or acceptance criteria. Use the latest clear update for each clause. Do not require a PR or report a conflict solely because a comment changes the original. Ignore questions and speculation as overrides. Cite the exact original and comment, omitting link and added.";
+  const citation = hasPR ? ',"link":"PR link","added":"code line"' : "";
+  return (
+    "Extract all testable requirements from description and acceptance criteria, one concise entry per distinct check. " +
+    rule +
+    ' Comments are ordered oldest to newest. Retain every unaffected clause. Put each replacement in requirements and cite the displaced clause in superseded. Quote exact substrings. Evidence may be excerpts. List genuinely unresolved conflicts, ambiguous or missing requirements in unresolved. Return {"requirements":["effective criterion"],"superseded":[{"original":"old clause","commentId":1,"quote":"comment excerpt"' +
+    citation +
+    '}],"unresolved":[]}'
+  );
+}
 const extractInstruction =
   'Review this part of the evidence. Return {"quotes":[{"index":0,"text":"exact substring"}]}. Use the zero-based index in parts. Keep every distinct requirement and constraint in description or criteria and all comments clarifying or contradicting behavior. For diffs keep the most relevant complete added lines supporting or contradicting behavior, including the leading +. Ignore formatting, boilerplate and unrelated code. Never paraphrase or use ellipses. Use an empty array only for irrelevant content. Do not resolve conflicts here.';
 
@@ -49,6 +60,7 @@ export async function resolveTicket(
   progress = () => {},
   request = ask,
 ) {
+  const resolveInstruction = resolutionPolicy(ticket.prs.length > 0);
   if (fits(provider, resolveInstruction, ticket))
     return request(provider, resolveInstruction, ticket);
   const limit = promptLimit(provider);
@@ -65,8 +77,8 @@ export async function resolveTicket(
       for (const { link, diff } of ticket.prs)
         pending.push({ field, link, text: diff });
     else if (field === "comments")
-      for (const { id, text } of ticket.comments)
-        pending.push({ field, id, text });
+      for (const { id, text, createdDate } of ticket.comments)
+        pending.push({ field, id, text, createdDate });
     else pending.push({ field, text: ticket[field] });
   }
   const budget = limit - size(core) - size(extractInstruction) - 1600;
@@ -97,6 +109,7 @@ export async function resolveTicket(
     });
     if (!Array.isArray(result.quotes))
       throw Error("Missing evidence review for batch " + (i + 1));
+    result.quotes.sort((a, b) => a.index - b.index);
     return result.quotes.map(({ index, text }) => {
       const original = parts[index];
       if (

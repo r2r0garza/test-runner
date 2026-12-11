@@ -217,47 +217,76 @@ export async function linkedPullRequests(app, item, relations) {
       throw Error("Invalid repository for " + name + ". Use owner/repo.");
     aliases.set(repo.toLowerCase(), repo);
   }
-  const reference = new RegExp("\\bAB#" + item.id + "\\b", "i");
+  const reports = [];
+  const reference = new RegExp(
+    "(?:^|[^a-z0-9])AB[ \\t]*#[ \\t]*" + item.id + "(?![0-9])",
+    "i",
+  );
+  const mentions = (value) =>
+    reference.test(
+      (value ?? "")
+        .normalize("NFKC")
+        .replace(/[\u200B-\u200F\u2060\uFEFF]/g, ""),
+    );
   for (const [number, keys] of unresolved) {
-    const matches = [];
+    const checks = [];
     const candidates = [...aliases.values()];
     for (let i = 0; i < candidates.length; i += 4) {
       const batch = await Promise.all(
         candidates.slice(i, i + 4).map(async (repo) => {
           const link = repo + "/pull/" + number;
-          if (mapped.has(link.toLowerCase())) return;
+          if (mapped.has(link.toLowerCase()))
+            return { repo, status: "already mapped" };
           let response;
           try {
             response = await github(app, link, "application/vnd.github+json");
           } catch (error) {
-            if (error.status === 404) return;
+            if (error.status === 404)
+              return { repo, status: "404 (missing or inaccessible)" };
             throw error;
           }
           const pr = await response.json();
-          if (reference.test(pr.body ?? "") || reference.test(pr.title ?? ""))
-            return link;
+          if (mentions(pr.title)) return { repo, status: "title match", link };
+          if (mentions(pr.body))
+            return { repo, status: "description match", link };
+          return {
+            repo,
+            status: "no matching reference in title or description",
+          };
         }),
       );
-      matches.push(...batch.filter(Boolean));
+      checks.push(...batch);
     }
-    if (matches.length !== keys.size) {
-      throw Error(
-        "Cannot confirm GitHub PR #" +
-          number +
-          " for AB#" +
-          item.id +
-          ". Found " +
-          matches.length +
-          " matching PRs for " +
-          keys.size +
-          " links. Check repository access and PR references, or map the ADO key(s) " +
-          [...keys].join(", ") +
-          ' to "owner/repo" in repositories. No ADO settings lookup needed.',
-      );
-    }
-    for (const link of matches) links.add(link);
+    const matches = checks.filter((c) => c.link);
+    const confirmed = matches.length === keys.size;
+    if (confirmed) for (const { link } of matches) links.add(link);
+    reports.push({ confirmed, number, keys, checks });
+  }
+  if (reports.some((r) => !r.confirmed)) {
+    const summary = reports.map(({ number, confirmed, keys, checks }) => {
+      const result = confirmed
+        ? "matched"
+        : "unresolved (ADO key " + [...keys].join(", ") + ")";
+      const detail =
+        checks.map((c) => c.repo + " " + c.status).join("; ") ||
+        "no repositories configured for this workstream";
+      return "#" + number + " " + result + " — " + detail;
+    });
+    throw Error(
+      "Cannot confirm all linked PRs for AB#" +
+        item.id +
+        ". Check the selected workstream and GitHub account, or map each unresolved key to owner/repo. " +
+        summary.join("\n"),
+    );
   }
   return [...links];
+}
+export async function inspectLinks(app, id) {
+  const { relations = [] } = await ado(
+    app,
+    "wit/workitems/" + id + "?$expand=relations",
+  );
+  return linkedPullRequests(app, { id }, relations);
 }
 export async function readTicket(app, item) {
   const path = "wit/workitems/" + item.id;
@@ -279,9 +308,13 @@ export async function readTicket(app, item) {
     );
     for (const c of page.comments)
       if (!c.isDeleted && !c.text.includes("[Testlane #"))
-        comments.push({ id: c.id, text: c.text });
+        comments.push({ id: c.id, text: c.text, createdDate: c.createdDate });
     token = page.continuationToken;
   } while (token);
+  comments.sort(
+    (a, b) =>
+      Date.parse(a.createdDate) - Date.parse(b.createdDate) || a.id - b.id,
+  );
   const prs = [];
   for (const link of await linkedPullRequests(app, item, relations)) {
     const diff = await (

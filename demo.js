@@ -53,26 +53,35 @@ export function demoPage(id) {
   );
 }
 export function fixture(item) {
-  const original = "Standard shipping";
-  const quote = "Change the label to Free shipping";
+  const commentOnly = item.id === 1900;
+  const original = commentOnly ? "In transit" : "Standard shipping";
+  const quote = "Change the label to " + item.expected;
   const link = "example/store/pull/42";
   const added = 'label = "Free shipping"';
-  const change = item.id === 1842;
+  const change = item.id === 1842 || commentOnly;
   const ticket = {
     title: item.title,
     description: "Open details",
     criteria: change ? original : item.expected,
     comments: change ? [{ id: 3, text: quote }] : [],
-    prs: change
-      ? [{ link, diff: '-label = "Standard shipping"\n+' + added }]
-      : [],
+    prs:
+      change && !commentOnly
+        ? [{ link, diff: '-label = "Standard shipping"\n+' + added }]
+        : [],
   };
   return {
     ticket,
     plan: {
       requirements: [item.expected],
       superseded: change
-        ? [{ original, commentId: 3, quote, link, added }]
+        ? [
+            {
+              original,
+              commentId: 3,
+              quote,
+              ...(commentOnly ? {} : { link, added }),
+            },
+          ]
         : [],
       unresolved: [],
     },

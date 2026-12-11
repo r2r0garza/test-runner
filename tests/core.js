@@ -144,3 +144,33 @@ test("direct lookup accepts Active tickets and checks project without WIQL", asy
   });
   await assert.rejects(lookup({ project: "Other" }, 1900), /another project/);
 });
+test("ADO comments are ordered chronologically before planning even across pages", async (t) => {
+  process.env.ADO_PAT = "test";
+  t.mock.method(global, "fetch", async (url) => {
+    if (!url.includes("/comments"))
+      return Response.json({ fields: { "System.State": "Active" }, rev: 1 });
+    return Response.json(
+      url.includes("Token=next")
+        ? {
+            comments: [
+              { id: 8, text: "Use red", createdDate: "2025-01-10T10:00:00Z" },
+            ],
+          }
+        : {
+            comments: [
+              { id: 3, text: "Use blue", createdDate: "2025-01-11T10:00:00Z" },
+            ],
+            continuationToken: "next",
+          },
+    );
+  });
+  const ticket = await readTicket(
+    { organization: "org", project: "web" },
+    { id: 77, state: "Active", rev: 1 },
+  );
+  assert.deepEqual(
+    ticket.comments.map((c) => c.text),
+    ["Use red", "Use blue"],
+  );
+  assert.equal(ticket.prs.length, 0);
+});

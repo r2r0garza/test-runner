@@ -79,12 +79,20 @@ export function formatEvidence(data) {
   if (core.description) lines.push("Description:\n" + core.description);
   if (core.criteria) lines.push("Acceptance criteria:\n" + core.criteria);
   for (const c of core.comments ?? [])
-    lines.push("Comment ID " + c.id + ":\n" + c.text);
+    lines.push(
+      "Comment ID " +
+        c.id +
+        (c.createdDate ? " (" + c.createdDate + ")" : "") +
+        ":\n" +
+        c.text,
+    );
   for (const p of core.prs ?? []) lines.push("PR " + p.link + ":\n" + p.diff);
   for (const [index, part] of (data.parts ?? data.excerpts ?? []).entries()) {
     const source =
       part.field === "comments"
-        ? "comment ID " + part.id
+        ? "comment ID " +
+          part.id +
+          (part.createdDate ? " (" + part.createdDate + ")" : "")
         : part.field === "prs"
           ? "PR " + part.link
           : part.field;

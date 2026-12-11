@@ -38,6 +38,7 @@ try {
   await page.getByText("Run ticket", { exact: true }).click();
   await page.getByText("Single run · ADO state: Active").waitFor();
   await page.locator("article video").waitFor();
+  await page.getByText("Comment update · No linked PRs").waitFor();
   const state = await (
     await page.request.get("http://127.0.0.1:" + PORT + "/state")
   ).json();

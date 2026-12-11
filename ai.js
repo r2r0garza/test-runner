@@ -214,21 +214,27 @@ export function validateResolution(ticket, plan) {
     throw Error("Missing requirements");
   for (const { original, commentId, quote, link, added } of plan.superseded) {
     const comment = ticket.comments.find((c) => c.id === commentId);
+    const hasText = (x) => typeof x === "string" && x.trim().length > 0;
     const pr = ticket.prs.find((p) => p.link === link);
+    const supported =
+      ticket.prs.length === 0
+        ? !link && !added
+        : hasText(link) &&
+          hasText(added) &&
+          pr?.diff
+            .split("\n")
+            .some(
+              (line) =>
+                /^\+[^+]/.test(line) && line.slice(1).trim() === added.trim(),
+            );
     if (
-      ![original, quote, added].every(
-        (x) => typeof x === "string" && x.trim(),
-      ) ||
+      !supported ||
+      !hasText(original) ||
+      !hasText(quote) ||
       ![ticket.description, ticket.criteria].some((s) =>
         s.includes(original),
       ) ||
-      !comment?.text.includes(quote) ||
-      !pr?.diff
-        .split("\n")
-        .some(
-          (line) =>
-            /^\+[^+]/.test(line) && line.slice(1).trim() === added.trim(),
-        )
+      !comment?.text.includes(quote)
     )
       throw Error(
         "Could not verify the quoted evidence for a proposed override",
